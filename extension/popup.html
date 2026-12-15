@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="h">Due today <span id="count"></span></div>
+    <button id="refresh" title="Refresh">↻</button>
+  </header>
+  <div id="msg" class="muted">Loading…</div>
+  <ul id="due"></ul>
+  <div id="upcomingWrap" hidden>
+    <div class="sub">Coming up</div>
+    <ul id="upcoming"></ul>
+  </div>
+  <footer>
+    <a href="#" id="sheet">Open sheet</a>
+    <a href="#" id="settings">Settings</a>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>

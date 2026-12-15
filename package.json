@@ -1,0 +1,13 @@
+{
+  "name": "relapse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Spaced-repetition review tracker for coding problems: a Chrome extension backed by your own Google Sheet.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "package": "bash scripts/package.sh"
+  },
+  "engines": { "node": ">=18" }
+}
