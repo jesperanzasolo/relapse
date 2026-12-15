@@ -16,6 +16,12 @@ for (const f of files) {
   catch (e) { fail('syntax ' + f + '\n' + e.stderr); }
 }
 
+// Shell scripts
+for (const f of readdirSync(join(root, 'scripts')).filter((f) => f.endsWith('.sh'))) {
+  try { execFileSync('bash', ['-n', join(root, 'scripts', f)], { stdio: 'pipe' }); pass('syntax scripts/' + f); }
+  catch (e) { fail('syntax scripts/' + f + '\n' + e.stderr); }
+}
+
 // 2. Manifest
 let m;
 try { m = JSON.parse(readFileSync(join(ext, 'manifest.json'), 'utf8')); pass('manifest is valid JSON'); }

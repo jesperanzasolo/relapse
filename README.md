@@ -141,6 +141,7 @@ extension/sheets.js   Google Sheets API client: read the tracker, log attempts, 
 test/                 Tests against an in-memory fake of the Sheets API
 scripts/check.mjs     Syntax and manifest checks (run in CI)
 scripts/package.sh    Builds dist/relapse-<version>.zip
+scripts/setup-repo.sh One-time GitHub settings and branch ruleset (maintainers)
 ```
 
 ```bash
@@ -154,7 +155,8 @@ the relapse card in `chrome://extensions` and refresh any open NeetCode tabs.
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[Code of Conduct](CODE_OF_CONDUCT.md). For help, see [SUPPORT.md](SUPPORT.md).
 
 ## License
 
