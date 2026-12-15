@@ -1,32 +1,68 @@
 const $ = (id) => document.getElementById(id);
 
-chrome.storage.sync.get({ url: '', token: '' }, (s) => {
-  $('url').value = s.url;
-  $('token').value = s.token;
-});
+function api(action, payload) {
+  return new Promise((resolve) =>
+    chrome.runtime.sendMessage({ type: 'api', action, payload }, (r) => resolve(r || { ok: false, error: 'No reply' }))
+  );
+}
 
-$('save').addEventListener('click', async () => {
-  const url = $('url').value.trim();
-  const token = $('token').value.trim();
-  const st = $('status');
-  if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)) {
-    st.className = 'err';
-    st.textContent = 'The URL should look like https://script.google.com/macros/s/…/exec';
-    return;
+function say(text, cls = '') {
+  $('status').className = cls;
+  $('status').textContent = text;
+}
+
+async function busy(button, fn) {
+  const buttons = document.querySelectorAll('button');
+  buttons.forEach((b) => (b.disabled = true));
+  try { return await fn(); } finally { buttons.forEach((b) => (b.disabled = false)); }
+}
+
+async function render() {
+  const s = await api('status');
+  $('needsClientId').hidden = !s.clientIdMissing;
+  $('account').hidden = !!s.clientIdMissing;
+  $('signedOut').hidden = !!s.signedIn;
+  $('signedIn').hidden = !s.signedIn;
+  $('sheetSection').hidden = !s.signedIn;
+  const has = !!s.spreadsheetId;
+  $('current').hidden = !has;
+  $('choose').hidden = has;
+  if (has) {
+    $('sheetLink').textContent = s.sheetTitle || 'your Sheet';
+    $('sheetLink').href = s.sheetUrl || `https://docs.google.com/spreadsheets/d/${s.spreadsheetId}/edit`;
   }
-  await chrome.storage.sync.set({ url, token });
-  st.className = '';
-  st.textContent = 'Testing…';
-  chrome.runtime.sendMessage({ type: 'api', action: 'ping' }, (r) => {
-    if (r && r.ok) {
-      st.className = 'ok';
-      st.textContent = 'Connected to your sheet. ';
-      const a = document.createElement('a');
-      a.href = r.sheetUrl; a.target = '_blank'; a.textContent = 'Open it';
-      st.appendChild(a);
-    } else {
-      st.className = 'err';
-      st.textContent = (r && r.error) || 'Could not connect.';
-    }
-  });
-});
+  return s;
+}
+
+function done(r, okText) {
+  if (r.ok) say(okText, 'ok'); else say(r.error || 'Something went wrong.', 'err');
+  return render();
+}
+
+$('signin').addEventListener('click', () => busy(null, async () => {
+  say('Opening Google sign-in…');
+  done(await api('signin'), 'Signed in. Now pick your tracker Sheet.');
+}));
+
+$('signout').addEventListener('click', () => busy(null, async () => {
+  done(await api('signout'), 'Signed out.');
+}));
+
+$('connect').addEventListener('click', () => busy(null, async () => {
+  say('Connecting…');
+  const r = await api('connect', { sheet: $('sheetInput').value });
+  done(r, r.addedTab ? 'Connected. Added a Tracker tab to your Sheet.' : 'Connected to your Sheet. You\'re all set.');
+}));
+
+$('create').addEventListener('click', () => busy(null, async () => {
+  say('Creating your Sheet…');
+  done(await api('create', {}), 'Created your tracker Sheet. You\'re all set.');
+}));
+
+$('disconnect').addEventListener('click', () => busy(null, async () => {
+  await api('disconnect');
+  say('');
+  render();
+}));
+
+render();

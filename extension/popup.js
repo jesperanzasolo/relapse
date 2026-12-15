@@ -52,6 +52,12 @@ function render(r) {
   if (!r || !r.ok) {
     $('msg').className = 'err';
     $('msg').textContent = (r && r.error) || 'Could not load.';
+    if (r && r.needsSetup) {
+      const a = document.createElement('a');
+      a.href = '#'; a.textContent = ' Open settings';
+      a.addEventListener('click', (e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); });
+      $('msg').appendChild(a);
+    }
     $('count').textContent = '';
     return;
   }

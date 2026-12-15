@@ -17,5 +17,5 @@ labels: bug
 - Chrome version:
 
 **Extra details**
-Error text from the extension, the popup or the Apps Script Executions page, if any.
-Please remove your web app URL and token before posting.
+Error text from the extension's Settings page, the popup or the service worker console, if any.
+Please remove your OAuth client ID and Sheet links before posting.

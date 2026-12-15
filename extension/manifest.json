@@ -2,24 +2,53 @@
   "manifest_version": 3,
   "name": "relapse",
   "short_name": "relapse",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Spaced-repetition review tracker for coding problems. Log NeetCode attempts to your own Google Sheet and see what's due.",
   "homepage_url": "https://github.com/jesperanzasolo/relapse",
   "minimum_chrome_version": "116",
-  "permissions": ["storage", "alarms"],
-  "host_permissions": [
-    "https://script.google.com/*",
-    "https://script.googleusercontent.com/*"
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzhwdl2tbhZKYedTOd7XZw1eue0rxbpEInJOY9LkfnprA1t3TqFhPTj+hJ/u0xxfBLY/+ISJecqpqw5v1YBckhGaF//TXtN/rUwZFa3SN3bpiV5TYpVtU3W7SJP+j2KgMfpB2HwjNXGNgaGbGme0HD9c8xtX+g7YX9R0v1LhqNOtdfs2y7ZTGcFnccSAN7ic4TM4Q8Vs2XfTjEx3e7jD/IBB9GwomgzpAkvuOx8k7hrSpRI8/XDlmcpeQBSXsnysli9gTKahgBtTibniEz5XVTdJFxnYq4Zx2qrT/xN41uIILxPOaV2xT2giYJeMogmTRA1Y01o67C0xbt1O8aQauRwIDAQAB",
+  "permissions": [
+    "storage",
+    "alarms",
+    "identity"
   ],
-  "background": { "service_worker": "background.js" },
+  "host_permissions": [
+    "https://sheets.googleapis.com/*",
+    "https://oauth2.googleapis.com/*"
+  ],
+  "oauth2": {
+    "client_id": "YOUR_CLIENT_ID.apps.googleusercontent.com",
+    "scopes": [
+      "https://www.googleapis.com/auth/spreadsheets"
+    ]
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
-    { "matches": ["https://neetcode.io/*"], "js": ["content.js"], "run_at": "document_idle" }
+    {
+      "matches": [
+        "https://neetcode.io/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
   ],
   "action": {
     "default_popup": "popup.html",
     "default_title": "relapse",
-    "default_icon": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
+    "default_icon": {
+      "16": "icons/16.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
   },
-  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
   "options_page": "options.html"
 }

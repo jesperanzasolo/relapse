@@ -4,6 +4,21 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-15
+
+### Changed
+- **Sign in with Google** replaces the Apps Script web app and token. The extension now reads
+  and writes your Sheet through the Google Sheets API with `chrome.identity`.
+- Settings page: sign in, then paste a link to an existing tracker Sheet or create a new one.
+- A Sheet without a **Tracker** tab gets one added, with the full layout.
+- The manifest has a fixed `key`, so the extension ID stays the same for your OAuth client.
+
+### Removed
+- `apps-script/Code.gs` and the web app setup.
+
+### Added
+- `npm test`: runs the Sheets client against an in-memory fake of the Sheets API.
+
 ## [1.0.0] - 2026-12-15
 
 ### Added

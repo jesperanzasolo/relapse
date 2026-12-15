@@ -1,48 +1,130 @@
-// Talks to the Apps Script web app. Content script, popup and settings all go through here,
-// so only this file makes network requests.
+// Service worker. Owns Google sign-in and every network request; the content script,
+// popup and settings page all send it messages.
+importScripts('sheets.js');
 
-const DEFAULTS = { url: '', token: '' };
+const SETTINGS = { spreadsheetId: '', sheetTitle: '', sheetUrl: '' };
 
-async function getSettings() {
-  return chrome.storage.sync.get(DEFAULTS);
+function clientIdMissing() {
+  const id = (chrome.runtime.getManifest().oauth2 || {}).client_id || '';
+  return !id || id.startsWith('YOUR_');
 }
 
-async function call(action, extra = {}) {
-  const { url, token } = await getSettings();
-  if (!url || !token) {
-    return { ok: false, needsSetup: true, error: 'Not set up yet. Open the extension Settings.' };
+async function getToken(interactive) {
+  if (clientIdMissing()) {
+    throw new Tracker.SheetsError('Add your OAuth client ID to extension/manifest.json first (see the README).', { needsSetup: true });
   }
-  let res;
   try {
-    res = await fetch(url, {
-      method: 'POST',
-      redirect: 'follow',
-      // text/plain keeps this a "simple" request, which Apps Script handles best.
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ token, action, ...extra })
-    });
+    const r = await chrome.identity.getAuthToken({ interactive });
+    const token = typeof r === 'string' ? r : r && r.token;
+    if (!token) throw new Error('no token');
+    return token;
   } catch (e) {
-    return { ok: false, error: 'Could not reach the web app. Check your connection and the URL.' };
+    throw new Tracker.SheetsError(
+      interactive ? `Google sign-in didn't finish: ${e.message || e}` : 'Not signed in. Sign in with Google in relapse settings.',
+      { needsSignIn: true }
+    );
   }
-  const text = await res.text();
+}
+
+const sheets = Tracker.create({
+  getToken: () => getToken(false),
+  invalidate: (token) => chrome.identity.removeCachedAuthToken({ token })
+});
+
+function todayIso() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+async function requireSheet() {
+  const s = await chrome.storage.sync.get(SETTINGS);
+  if (!s.spreadsheetId) throw new Tracker.SheetsError('Pick your tracker Sheet in relapse settings.', { needsSetup: true });
+  return s.spreadsheetId;
+}
+
+async function saveSheet(r) {
+  await chrome.storage.sync.set({ spreadsheetId: r.id, sheetTitle: r.title, sheetUrl: r.url });
+  return r;
+}
+
+async function signedIn() {
+  if (clientIdMissing()) return false;
+  try { await getToken(false); return true; } catch (e) { return false; }
+}
+
+const actions = {
+  async status() {
+    const s = await chrome.storage.sync.get(SETTINGS);
+    return { ok: true, clientIdMissing: clientIdMissing(), signedIn: await signedIn(), ...s };
+  },
+  async signin() {
+    await getToken(true);
+    refreshBadge();
+    return { ok: true };
+  },
+  async signout() {
+    let token = null;
+    try { token = await getToken(false); } catch (e) { /* already signed out */ }
+    if (token) {
+      await chrome.identity.removeCachedAuthToken({ token });
+      await fetch('https://oauth2.googleapis.com/revoke', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `token=${encodeURIComponent(token)}`
+      }).catch(() => {});
+    }
+    if (chrome.identity.clearAllCachedAuthTokens) await chrome.identity.clearAllCachedAuthTokens();
+    await chrome.storage.local.remove(['lastDue', 'lastDueAt']);
+    await chrome.action.setBadgeText({ text: '' });
+    return { ok: true };
+  },
+  async connect({ sheet }) {
+    const r = await sheets.connect(sheet);
+    if (r.ok) { await saveSheet(r); refreshBadge(); }
+    return r;
+  },
+  async create({ title }) {
+    const r = await saveSheet(await sheets.createSpreadsheet(title));
+    refreshBadge();
+    return r;
+  },
+  async disconnect() {
+    await chrome.storage.sync.set(SETTINGS);
+    await chrome.storage.local.remove(['lastDue', 'lastDueAt']);
+    await chrome.action.setBadgeText({ text: '' });
+    return { ok: true };
+  },
+  async due() { return refreshBadge(); },
+  async lookup({ slug }) { return sheets.lookup(await requireSheet(), slug); },
+  async log(req) {
+    const r = await sheets.log(await requireSheet(), req);
+    if (r.ok) refreshBadge();
+    return r;
+  }
+};
+
+async function run(action, payload) {
+  const fn = actions[action];
+  if (!fn) return { ok: false, error: 'Unknown action' };
   try {
-    return JSON.parse(text);
+    return await fn(payload || {});
   } catch (e) {
-    return {
-      ok: false,
-      error: `Unexpected reply (HTTP ${res.status}). Check the web app URL ends in /exec and access is "Anyone".`
-    };
+    return { ok: false, error: e.message || String(e), needsSetup: !!(e.needsSetup || e.needsSignIn) };
   }
 }
 
 async function refreshBadge() {
-  const r = await call('due');
-  if (r && r.ok) {
-    const n = r.due.length;
-    await chrome.action.setBadgeText({ text: n ? String(n) : '' });
-    await chrome.action.setBadgeBackgroundColor({ color: '#c62828' });
-    await chrome.storage.local.set({ lastDue: r, lastDueAt: Date.now() });
+  let r;
+  try {
+    r = await sheets.listDue(await requireSheet(), todayIso());
+  } catch (e) {
+    return { ok: false, error: e.message || String(e), needsSetup: !!(e.needsSetup || e.needsSignIn) };
   }
+  const n = r.due.length;
+  await chrome.action.setBadgeText({ text: n ? String(n) : '' });
+  await chrome.action.setBadgeBackgroundColor({ color: '#c62828' });
+  await chrome.storage.local.set({ lastDue: r, lastDueAt: Date.now() });
   return r;
 }
 
@@ -54,8 +136,8 @@ function ensureAlarm() {
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   ensureAlarm();
-  const { url, token } = await getSettings();
-  if (details.reason === 'install' && (!url || !token)) chrome.runtime.openOptionsPage();
+  const { spreadsheetId } = await chrome.storage.sync.get(SETTINGS);
+  if (details.reason === 'install' && !spreadsheetId) chrome.runtime.openOptionsPage();
   else refreshBadge();
 });
 
@@ -68,21 +150,11 @@ chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'due') refreshBadge();
 });
 
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'sync' && (changes.url || changes.token)) refreshBadge();
-});
-
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'api') {
-    const p = msg.action === 'due' ? refreshBadge() : call(msg.action, msg.payload || {});
-    p.then(async (r) => {
-      if (msg.action === 'log' && r && r.ok) await refreshBadge();
-      sendResponse(r);
-    }).catch((e) => sendResponse({ ok: false, error: String(e) }));
+    run(msg.action, msg.payload).then(sendResponse);
     return true; // keep the channel open for the async reply
   }
-  if (msg && msg.type === 'openOptions') {
-    chrome.runtime.openOptionsPage();
-  }
+  if (msg && msg.type === 'openOptions') chrome.runtime.openOptionsPage();
   return false;
 });

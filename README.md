@@ -22,7 +22,7 @@ problems you struggle with come back soon and the ones you've nailed get out of 
   problems get a new row with a link.
 - **Due list in the toolbar.** Problems due today, Failed first, then Shaky. One click opens the problem.
 - **Badge count** of problems due, refreshed every hour.
-- **Your data, your Sheet.** No server, no account, no analytics. Edit the Sheet by hand any time.
+- **Your data, your Sheet.** No server, no analytics. Sign in with Google and edit the Sheet by hand any time.
 
 ## How reviews are scheduled
 
@@ -37,48 +37,68 @@ The schedule lives in a formula in the Sheet's **Next review** column, so you ca
 ## How it works
 
 ```
-NeetCode page ──(Log)──► extension ──HTTPS + token──► Apps Script web app ──► your Google Sheet
-toolbar popup ◄──────── due list ◄───────────────────┘
+NeetCode page ──(Log)──► extension ──Sign in with Google──► Google Sheets API ──► your Sheet
+toolbar popup ◄──────── due list ◄──────────────────────────┘
 ```
 
-The extension talks to a small [Apps Script](https://developers.google.com/apps-script) web app
-that you deploy from your own Sheet. The web app runs as you, so it can edit your Sheet while
-the Sheet itself stays private. Every request must carry a secret token that only you have.
+The extension signs in with `chrome.identity` and calls the Google Sheets API directly.
+There is no server in between. Google OAuth for Chrome extensions needs a client ID tied to
+the extension's ID, so each person who runs relapse unpacked makes their own client in
+Google Cloud once (free, about 5 minutes).
 
-Why not sign in with Google directly from the extension? That needs a Google Cloud project,
-an OAuth consent screen and a client ID per install. The Apps Script route takes about ten
-minutes and needs none of that.
+## Setup
 
-## Setup (about 10 minutes)
+### 1. Google Cloud (one time)
 
-### 1. Make your Sheet and web app
+The manifest has a fixed `key`, so the unpacked extension always gets this ID:
 
-1. Create a new, empty Google Sheet.
-2. Open **Extensions > Apps Script**. Delete the starter code, paste in
-   [`apps-script/Code.gs`](apps-script/Code.gs) and save.
-3. Pick **setup** in the function menu and press **Run**. Approve the access prompt.
-   Google warns that the app isn't verified because it's your own script: choose
-   **Advanced**, then **Go to (project name)**.
-4. `setup()` builds the **Tracker** tab and prints a token in the **Execution log**. Copy it.
-5. Press **Deploy > New deployment**, choose **Web app**, set **Execute as: Me** and
-   **Who has access: Anyone**, then **Deploy**. Copy the web app URL (it ends in `/exec`).
+```
+ilamaebekchemihlcapnjhampjemcnea
+```
 
-"Anyone" lets the extension reach the web app without a Google sign-in. The token is what
-keeps others out, so keep the URL and token private.
+In the [Google Cloud console](https://console.cloud.google.com/), in any project of yours:
+
+1. **APIs & Services > Library**: enable the **Google Sheets API**. (The Drive API is not needed.)
+2. **Google Auth Platform > Audience**: choose **External**, keep it in **Testing**, and add your
+   own Google account under **Test users**. Fill in the app name and your email on the
+   **Branding** page if asked.
+3. **Google Auth Platform > Clients > Create client**: type **Chrome Extension**, Item ID
+   `ilamaebekchemihlcapnjhampjemcnea`. Copy the **Client ID**.
 
 ### 2. Install the extension
 
 1. Download or clone this repository.
-2. Open `chrome://extensions` and turn on **Developer mode**.
-3. Press **Load unpacked** and pick the `extension` folder.
-4. The Settings page opens. Paste the web app URL and token, then press **Save and test**.
-5. Pin relapse from the puzzle-piece menu so the due count is always visible.
+2. Open `extension/manifest.json` and replace `YOUR_CLIENT_ID.apps.googleusercontent.com`
+   in `oauth2.client_id` with your Client ID. Keep this change local: don't commit it.
+3. Open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and pick
+   the `extension` folder. Check that the card shows the ID above.
+4. The Settings page opens. Press **Sign in with Google** and allow access to your spreadsheets.
+   Google warns that the app isn't verified because it's your own client: choose **Continue**.
+5. Paste a link to your tracker Sheet and press **Connect**, or press **Create a new tracker Sheet**.
+6. Pin relapse from the puzzle-piece menu so the due count is always visible.
 
 ### Already have a tracker Sheet?
 
 relapse expects a tab named **Tracker** with a header on row 4 and data from row 5 in these
 columns: Problem (a `HYPERLINK` to the NeetCode problem), Pattern, Last attempt, Result,
-Streak, Next review, Notes. `setup()` leaves an existing Tracker tab untouched.
+Streak, Next review, Notes. If the Sheet has no Tracker tab, relapse adds one with this layout.
+
+### Why the full spreadsheets scope?
+
+relapse asks for `https://www.googleapis.com/auth/spreadsheets` so it can open a Sheet you
+already have. The narrower `drive.file` scope only covers files the app created or that you
+pick in Google's file picker, and the picker can't load inside a Manifest V3 extension page.
+relapse only ever opens the one Sheet you connect.
+
+### Signed out after a week?
+
+Google expires sign-ins for apps in **Testing** after 7 days, so you may need to press
+**Sign in with Google** again weekly. To stop that, set the app to **In production** on the
+**Audience** page. For a personal app with under 100 users, Google shows an "unverified app"
+warning at sign-in but doesn't require verification.
+
+If you publish relapse to the Chrome Web Store, the store assigns a different ID, so you'll
+need a new OAuth client for that ID.
 
 ## Usage
 
@@ -91,10 +111,13 @@ Streak, Next review, Notes. `setup()` leaves an existing Tracker tab untouched.
 
 | Permission | Why |
 | --- | --- |
-| `storage` | Saves your web app URL and token, and caches the due list. |
+| `identity` | Sign in with Google to get an access token for the Sheets API. |
+| `storage` | Saves which Sheet you connected, and caches the due list. |
 | `alarms` | Refreshes the badge count once an hour. |
-| `https://script.google.com/*`, `https://script.googleusercontent.com/*` | Talks to your Apps Script web app. |
+| `https://sheets.googleapis.com/*` | Reads and writes your tracker Sheet. |
+| `https://oauth2.googleapis.com/*` | Revokes access when you press **Sign out**. |
 | Content script on `https://neetcode.io/*` | Shows the Log button on problem pages. |
+| OAuth scope `spreadsheets` | See [Why the full spreadsheets scope?](#why-the-full-spreadsheets-scope) |
 
 See [PRIVACY.md](PRIVACY.md) for exactly what data is read, stored and sent.
 
@@ -102,22 +125,27 @@ See [PRIVACY.md](PRIVACY.md) for exactly what data is read, stored and sent.
 
 | Problem | Fix |
 | --- | --- |
-| "Wrong token" | Run `showToken` in the Apps Script editor and paste the token again. |
-| Changes to `Code.gs` have no effect | **Deploy > Manage deployments > Edit > Version: New version**. The URL stays the same. |
+| Settings says the client ID is missing | Paste your Client ID into `extension/manifest.json`, then press reload on the relapse card. |
+| "bad client id" or sign-in window closes at once | The client's Item ID must be `ilamaebekchemihlcapnjhampjemcnea`, and the card in `chrome://extensions` must show that ID. |
+| "Access blocked" or "access_denied" | Add your Google account under **Test users** on the **Audience** page. |
+| "Google Sheets API has not been used in project" | Enable the Google Sheets API in the same Cloud project as the client. |
+| Asked to sign in again | Normal once a week while the app is in Testing. See above. |
+| "No tab named Tracker" | Press **Change** in Settings and connect the Sheet again: relapse adds the tab. |
 | Log button missing after updating the extension | Refresh the NeetCode tab. |
-| "No tab named Tracker" | Run `setup()` again, or rename your tracker tab to **Tracker**. |
 
 ## Development
 
 ```
-apps-script/Code.gs   Web app: reads and writes the Sheet, builds the template
 extension/            Manifest V3 extension (service worker, content script, popup, options)
+extension/sheets.js   Google Sheets API client: read the tracker, log attempts, build the template
+test/                 Tests against an in-memory fake of the Sheets API
 scripts/check.mjs     Syntax and manifest checks (run in CI)
 scripts/package.sh    Builds dist/relapse-<version>.zip
 ```
 
 ```bash
 npm run check     # syntax + manifest checks, needs Node 18+
+npm test          # Sheets client tests, no network
 npm run package   # zip the extension into dist/
 ```
 
