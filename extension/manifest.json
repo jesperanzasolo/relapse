@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "relapse",
   "short_name": "relapse",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Spaced-repetition review tracker for coding problems. Log NeetCode attempts to your own Google Sheet and see what's due.",
   "homepage_url": "https://github.com/jesperanzasolo/relapse",
   "minimum_chrome_version": "116",
