@@ -12,11 +12,12 @@
   const CSS = `
     :host { all: initial; }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
-    .fab { position: fixed; right: 18px; bottom: 18px; z-index: 2147483647; background: #2e7d32; color: #fff;
-      border: none; border-radius: 22px; padding: 10px 16px; font-size: 14px; font-weight: 600; cursor: pointer;
-      box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+    .fab { position: fixed; z-index: 2147483647; background: #2e7d32; color: #fff;
+      border: none; border-radius: 22px; padding: 10px 16px; font-size: 14px; font-weight: 600; cursor: grab;
+      box-shadow: 0 4px 14px rgba(0,0,0,.35); touch-action: none; user-select: none; }
     .fab:hover { background: #256628; }
-    .panel { position: fixed; right: 18px; bottom: 66px; z-index: 2147483647; width: 320px; background: #1e1f22;
+    .fab.dragging { cursor: grabbing; opacity: .85; }
+    .panel { position: fixed; z-index: 2147483647; width: 320px; max-height: calc(100vh - 16px); overflow: auto; background: #1e1f22;
       color: #e8e8e8; border: 1px solid #3a3b3f; border-radius: 12px; padding: 14px; font-size: 13px;
       box-shadow: 0 10px 30px rgba(0,0,0,.45); }
     .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
@@ -34,7 +35,16 @@
     .status { margin-top: 10px; font-size: 12px; min-height: 16px; }
     .ok { color: #81c784; } .err { color: #ef9a9a; }
     a { color: #90caf9; }
+    .foot { margin-top: 8px; font-size: 11px; color: #888; text-align: right; }
+    .foot a { color: #888; cursor: pointer; }
   `;
+
+  // The button floats over the page. The default spot sits above NeetCode's
+  // bottom bar (Run / Submit); drag it anywhere and the spot is remembered.
+  const DEFAULT_POS = { right: 18, bottom: 84 };
+  const POS_KEY = 'fabPos';
+  const MARGIN = 6;
+  let pos = { ...DEFAULT_POS };
 
   let host = null, root = null, panelOpen = false, currentSlug = null, existing = null;
 
@@ -95,11 +105,107 @@
     const fab = document.createElement('button');
     fab.className = 'fab';
     fab.textContent = '✓ Log';
-    fab.title = 'Log this attempt to your review tracker';
-    fab.addEventListener('click', () => (panelOpen ? closePanel() : openPanel()));
+    fab.title = 'Log this attempt to your review tracker. Drag to move.';
+    let suppressClick = false;
+    fab.addEventListener('click', () => {
+      if (suppressClick) { suppressClick = false; return; }
+      panelOpen ? closePanel() : openPanel();
+    });
+    makeDraggable(fab, () => { suppressClick = true; });
     root.appendChild(fab);
     document.documentElement.appendChild(host);
+    applyPos();
+    loadPos();
   }
+
+  function fabEl() { return root && root.querySelector('.fab'); }
+
+  function clampPos(p) {
+    const f = fabEl();
+    const w = f ? f.offsetWidth : 80, h = f ? f.offsetHeight : 40;
+    const maxRight = Math.max(MARGIN, window.innerWidth - w - MARGIN);
+    const maxBottom = Math.max(MARGIN, window.innerHeight - h - MARGIN);
+    return {
+      right: Math.min(Math.max(MARGIN, p.right), maxRight),
+      bottom: Math.min(Math.max(MARGIN, p.bottom), maxBottom)
+    };
+  }
+
+  function applyPos() {
+    const f = fabEl();
+    if (!f) return;
+    pos = clampPos(pos);
+    f.style.right = pos.right + 'px';
+    f.style.bottom = pos.bottom + 'px';
+    placePanel();
+  }
+
+  function loadPos() {
+    try {
+      chrome.storage.local.get(POS_KEY, (r) => {
+        const p = r && r[POS_KEY];
+        if (p && Number.isFinite(p.right) && Number.isFinite(p.bottom)) { pos = { right: p.right, bottom: p.bottom }; applyPos(); }
+      });
+    } catch (e) { /* extension reloaded; keep the default */ }
+  }
+
+  function savePos() {
+    try { chrome.storage.local.set({ [POS_KEY]: pos }); } catch (e) { /* ignore */ }
+  }
+
+  function resetPos() {
+    pos = { ...DEFAULT_POS };
+    applyPos();
+    try { chrome.storage.local.remove(POS_KEY); } catch (e) { /* ignore */ }
+  }
+
+  // Pointer drag with a small threshold, so a plain click still opens the panel.
+  function makeDraggable(fab, onDragEnd) {
+    let start = null;
+    fab.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      start = { x: e.clientX, y: e.clientY, right: pos.right, bottom: pos.bottom, moved: false };
+      fab.setPointerCapture(e.pointerId);
+    });
+    fab.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (!start.moved && Math.hypot(dx, dy) < 5) return;
+      start.moved = true;
+      fab.classList.add('dragging');
+      pos = { right: start.right - dx, bottom: start.bottom - dy };
+      applyPos();
+    });
+    const end = (e) => {
+      if (!start) return;
+      if (fab.hasPointerCapture && fab.hasPointerCapture(e.pointerId)) fab.releasePointerCapture(e.pointerId);
+      fab.classList.remove('dragging');
+      if (start.moved) { savePos(); onDragEnd(); }
+      start = null;
+    };
+    fab.addEventListener('pointerup', end);
+    fab.addEventListener('pointercancel', end);
+  }
+
+  // Opens the panel above the button, or below it when there isn't room above.
+  function placePanel() {
+    const p = root && root.querySelector('.panel');
+    const f = fabEl();
+    if (!p || !f) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const right = Math.min(Math.max(8, pos.right), Math.max(8, vw - p.offsetWidth - 8));
+    p.style.right = right + 'px';
+    const fabTop = vh - pos.bottom - f.offsetHeight;
+    if (fabTop - 8 >= p.offsetHeight + 8) {
+      p.style.top = 'auto';
+      p.style.bottom = (pos.bottom + f.offsetHeight + 8) + 'px';
+    } else {
+      p.style.bottom = 'auto';
+      p.style.top = Math.max(8, Math.min(vh - pos.bottom + 8, vh - p.offsetHeight - 8)) + 'px';
+    }
+  }
+
+  window.addEventListener('resize', () => applyPos());
 
   function unmount() {
     if (host) host.remove();
@@ -163,7 +269,13 @@
 
     const status = el('div', { class: 'status' });
     panel.appendChild(status);
+    const foot = el('div', { class: 'foot' });
+    const reset = el('a', { title: 'Put the Log button back in its default spot' }, 'Reset button position');
+    reset.addEventListener('click', (e) => { e.preventDefault(); resetPos(); });
+    foot.appendChild(reset);
+    panel.appendChild(foot);
     root.appendChild(panel);
+    placePanel();
     note.focus();
 
     panel.addEventListener('keydown', (e) => {

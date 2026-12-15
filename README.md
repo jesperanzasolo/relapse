@@ -102,7 +102,8 @@ need a new OAuth client for that ID.
 
 ## Usage
 
-- On a NeetCode problem page, press **✓ Log** at the bottom right. Choose a pattern the first
+- On a NeetCode problem page, press **✓ Log** at the bottom right, above the Run and Submit bar.
+  Drag it anywhere if it's in the way: relapse remembers the spot. Choose a pattern the first
   time you log a problem, add a note if you like, then press a result. It saves right away.
 - Click the relapse icon to see what's due. Click a problem to open it.
 - Press **↻** in the popup to refresh after editing the Sheet by hand.

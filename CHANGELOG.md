@@ -4,9 +4,16 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.1.0] - 2026-12-15
+
+### Fixed
+- The Log button no longer covers NeetCode's Submit button: its default spot is above the
+  page's bottom bar.
 
 ### Added
+- Drag the Log button anywhere on the page; relapse remembers the spot. "Reset button
+  position" in the Log panel puts it back.
+- The Log panel opens below the button when there isn't room above it.
 - `scripts/setup-repo.sh`: one-time GitHub settings and a ruleset protecting `main`.
 - Dependabot for GitHub Actions, CODEOWNERS, Code of Conduct and SUPPORT.md.
 

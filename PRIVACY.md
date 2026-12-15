@@ -29,7 +29,7 @@ else's app is in the loop.
 | Where | What |
 | --- | --- |
 | `chrome.storage.sync` | The ID, title and link of the Sheet you connected. Chrome syncs this to your own Google account if Chrome sync is on. |
-| `chrome.storage.local` | A cached copy of your due list, so the popup opens instantly. |
+| `chrome.storage.local` | A cached copy of your due list, so the popup opens instantly, and where you dragged the Log button. |
 
 ## What it sends, and where
 
