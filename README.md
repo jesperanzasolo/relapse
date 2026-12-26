@@ -33,6 +33,8 @@ problems you struggle with come back soon and the ones you've nailed get out of 
 | ✅ Clean | +1 | in 7 days (streak 1), 14 days (streak 2), retired at streak 3 |
 
 The schedule lives in a formula in the Sheet's **Next review** column, so you can change it there.
+When relapse adds a row, it copies the formula from the row above, so your version carries over.
+Typing a value such as `Retired` in that column takes a problem out of the rotation for good.
 
 ## How it works
 

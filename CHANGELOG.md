@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.1.1] - 2026-12-26
+
+### Fixed
+- New rows keep your Sheet's own **Next review** formula. relapse copies it from the nearest
+  row above (as if you dragged it down) instead of writing its built-in formula, so a schedule
+  you changed in the Sheet carries over. The built-in formula is used only when the Sheet has none.
+- Logging a problem no longer overwrites a **Next review** cell that holds text, such as
+  `Retired` typed by hand. Only an empty cell gets a formula.
+
 ## [2.1.0] - 2026-12-15
 
 ### Fixed
