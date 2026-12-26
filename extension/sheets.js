@@ -49,15 +49,18 @@ const Tracker = (() => {
     // ---------- reading ----------
 
     async function readRows(id) {
-      const fields = 'properties(title),spreadsheetUrl,sheets(data(rowData(values(userEnteredValue,effectiveValue,formattedValue,hyperlink,textFormatRuns))))';
+      const fields = 'properties(title),spreadsheetUrl,sheets(properties(sheetId),data(rowData(values(userEnteredValue,effectiveValue,formattedValue,hyperlink,textFormatRuns))))';
       const data = await request(`${API}/${id}?includeGridData=true&ranges=${range(`A${FIRST_ROW}:G`)}&fields=${encodeURIComponent(fields)}`);
-      const rowData = (((data.sheets || [])[0] || {}).data || [])[0]?.rowData || [];
+      const sheet = (data.sheets || [])[0] || {};
+      const rowData = (sheet.data || [])[0]?.rowData || [];
       const rows = [];
+      const formulaRows = []; // rows whose Next review cell holds a formula, named or not
       let firstEmpty = null;
       rowData.forEach((r, i) => {
         const v = r.values || [];
         const name = text(v[0]);
         const rowNum = FIRST_ROW + i;
+        if (isFormula(v[5])) formulaRows.push(rowNum);
         if (!name) { if (firstEmpty === null) firstEmpty = rowNum; return; }
         const url = linkOf(v[0]);
         rows.push({
@@ -70,12 +73,16 @@ const Tracker = (() => {
           result: text(v[3]),
           streak: numberOf(v[4]),
           next: dateOf(v[5]),
-          hasNextFormula: !!(v[5] && v[5].userEnteredValue && v[5].userEnteredValue.formulaValue),
+          hasNextFormula: isFormula(v[5]),
+          nextEmpty: isBlank(v[5]),
           notes: text(v[6])
         });
       });
       if (firstEmpty === null) firstEmpty = FIRST_ROW + rowData.length;
-      return { rows, firstEmpty, url: data.spreadsheetUrl, title: data.properties && data.properties.title };
+      return {
+        rows, firstEmpty, formulaRows, sheetId: sheet.properties ? sheet.properties.sheetId : undefined,
+        url: data.spreadsheetUrl, title: data.properties && data.properties.title
+      };
     }
 
     function publicRow(x) {
@@ -114,12 +121,12 @@ const Tracker = (() => {
       if (!req.slug) return { ok: false, error: 'Missing problem' };
       if (!isIso(req.date)) return { ok: false, error: 'Date must be YYYY-MM-DD' };
 
-      const { rows, firstEmpty } = await readRows(id);
+      const { rows, firstEmpty, formulaRows, sheetId } = await readRows(id);
       const existing = rows.find((r) => r.slug === req.slug);
       const note = String(req.note || '').trim();
       const prefix = shortDate(req.date);
       const raw = [], entered = [];
-      let r, streak;
+      let r, streak, nextFrom = null; // nextFrom: row to copy the Next review formula from, or 0 for the default
 
       if (existing) {
         r = existing.row;
@@ -127,14 +134,16 @@ const Tracker = (() => {
         streak = key === 'clean' ? old + 1 : key === 'failed' ? 0 : old;
         if (req.pattern) raw.push(cell(`B${r}`, req.pattern));
         if (note) raw.push(cell(`G${r}`, `${prefix}: ${note}${existing.notes ? ' ' + existing.notes : ''}`));
-        if (!existing.hasNextFormula) entered.push(cell(`F${r}`, nextReviewFormula(r)));
+        // Leave the Sheet's own Next review value alone (a formula, or text such as
+        // "Retired"). Only an empty cell gets a formula.
+        if (existing.nextEmpty) nextFrom = formulaSource(formulaRows, r);
       } else {
         r = firstEmpty;
         streak = key === 'clean' ? 1 : 0;
         const url = req.url || `https://neetcode.io/problems/${req.slug}/question?list=neetcode150`;
         const name = req.name || titleFromSlug(req.slug);
         entered.push(cell(`A${r}`, `=HYPERLINK("${esc(url)}","${esc(name)}")`));
-        entered.push(cell(`F${r}`, nextReviewFormula(r)));
+        nextFrom = formulaSource(formulaRows, r);
         raw.push(cell(`B${r}`, req.pattern || ''));
         raw.push(cell(`G${r}`, note ? `${prefix}: ${note}` : ''));
       }
@@ -143,7 +152,21 @@ const Tracker = (() => {
       raw.push(cell(`E${r}`, streak));
 
       await request(`${API}/${id}/values:batchUpdate`, { method: 'POST', body: { valueInputOption: 'RAW', data: raw } });
+      if (nextFrom === 0 || (nextFrom && sheetId === undefined)) entered.push(cell(`F${r}`, nextReviewFormula(r)));
       await request(`${API}/${id}/values:batchUpdate`, { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data: entered } });
+      if (nextFrom && sheetId !== undefined) {
+        // Same as dragging the formula down in Sheets: row references shift to the new row,
+        // so the Sheet's own schedule (whatever it is) carries over.
+        const col = 5; // F
+        await request(`${API}/${id}:batchUpdate`, {
+          method: 'POST',
+          body: { requests: [{ copyPaste: {
+            source: { sheetId, startRowIndex: nextFrom - 1, endRowIndex: nextFrom, startColumnIndex: col, endColumnIndex: col + 1 },
+            destination: { sheetId, startRowIndex: r - 1, endRowIndex: r, startColumnIndex: col, endColumnIndex: col + 1 },
+            pasteType: 'PASTE_FORMULA', pasteOrientation: 'NORMAL'
+          } }] }
+        });
+      }
 
       const back = await request(`${API}/${id}/values/${range(`F${r}`)}?valueRenderOption=UNFORMATTED_VALUE`);
       const next = ((back.values || [])[0] || [])[0];
@@ -287,6 +310,23 @@ const Tracker = (() => {
     const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 86400000);
     return d.toISOString().slice(0, 10);
   }
+  // The nearest row above `row` with a Next review formula, else the nearest below,
+  // else 0, meaning "use relapse's default formula".
+  function formulaSource(formulaRows, row) {
+    let above = 0, below = 0;
+    for (const f of formulaRows) {
+      if (f < row && f > above) above = f;
+      if (f > row && (!below || f < below)) below = f;
+    }
+    return above || below || 0;
+  }
+  function isFormula(c) { return !!(c && c.userEnteredValue && c.userEnteredValue.formulaValue); }
+  function isBlank(c) {
+    if (!c) return true;
+    const u = c.userEnteredValue;
+    const hasValue = u && Object.keys(u).some((k) => u[k] !== '' && u[k] != null);
+    return !hasValue && !c.formattedValue;
+  }
   function isIso(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || ''); }
   function shortDate(iso) {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -300,7 +340,7 @@ const Tracker = (() => {
       `IF(E${r}>=3,"Retired",C${r}+IF(E${r}<=1,7,14)))))`;
   }
 
-  return { create, SheetsError, parseSpreadsheetId, serialToIso, nextReviewFormula, RESULTS, TAB };
+  return { create, SheetsError, parseSpreadsheetId, serialToIso, nextReviewFormula, formulaSource, RESULTS, TAB };
 })();
 
 if (typeof module !== 'undefined') module.exports = Tracker;
